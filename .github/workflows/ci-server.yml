@@ -1,4 +1,4 @@
-# OpenSign API server pipeline (apps/OpenSignServer). Same shape as portal-api-service. What happens depends on the trigger:
+# OpenSign API server pipeline (apps/OpenSignServer); the web UI has its own, ci-client.yml. Same shape as portal-api-service. What happens depends on the trigger:
 #   pull request (to master or develop) -> build check only (the Dockerfile builds; nothing is pushed)
 #   push to develop                     -> build, push to ECR, deploy Stage
 #   push to master                      -> build, deploy Prod (image tagged v0.0.<run number>)
@@ -9,20 +9,20 @@
 # Branches: develop and master are ours. main and staging mirror upstream (OpenSignLabs/OpenSign) and take only
 # "Sync fork"; never commit to them. The upstream Docker.yml (pushes to Docker Hub) is not used.
 #
-# TEMPORARY GATE on the deploy job (repository variable OPENSIGN_DEPLOY): bump.yml rewrites only image.tag, never
-# image.repository, and Stage still pulls from Docker Hub. Leave OPENSIGN_DEPLOY unset until
+# TEMPORARY GATE on the deploy job (repository variable OPENSIGN_SERVER_DEPLOY): bump.yml rewrites only image.tag, never
+# image.repository, and Stage still pulls from Docker Hub. Leave OPENSIGN_SERVER_DEPLOY unset until
 # apps/opensign-server/stage/values.yaml in pcs-deployments points at the ECR repository, then set it to "true"
 # and delete the gate. Prod has no OpenSign yet; bump.yml skips an environment whose values file is missing.
-name: PCS CI
+name: CI Server
 
 on:
   push:
     branches: [develop, master]
     tags: ["v*.*.*"]
-    paths: ["apps/OpenSignServer/**", ".github/workflows/pcs-ci.yml"]
+    paths: ["apps/OpenSignServer/**", ".github/workflows/ci-server.yml"]
   pull_request:
     branches: [master, develop]
-    paths: ["apps/OpenSignServer/**", ".github/workflows/pcs-ci.yml"]
+    paths: ["apps/OpenSignServer/**", ".github/workflows/ci-server.yml"]
   workflow_dispatch:
 
 permissions:
@@ -31,7 +31,7 @@ permissions:
 # One run per ref at a time: two quick pushes must not race the build and bump jobs. A run in
 # progress is never cancelled (it may be mid-deploy); the next one queues.
 concurrency:
-  group: pcs-ci-${{ github.ref }}
+  group: ci-server-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
@@ -65,7 +65,7 @@ jobs:
       timeout-minutes: 90
 
   deploy:
-    if: vars.OPENSIGN_DEPLOY == 'true'
+    if: vars.OPENSIGN_SERVER_DEPLOY == 'true'
     needs: build
     uses: prime-platform/pcs-ci-workflows/.github/workflows/bump.yml@1a50d9ee03034bef62f70621e50dca7ec67408bb
     with:
