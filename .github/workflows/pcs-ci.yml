@@ -1,0 +1,37 @@
+# Builds the OpenSign API server image for our stack. A push to develop builds it (amd64 + arm64), pushes it
+# to ECR as opensign-server and scans it. Nothing is deployed from here yet.
+#
+# TODO deploy: bump.yml only rewrites image.tag, never image.repository. Stage still pulls from Docker Hub, so
+# add the deploy job (bump.yml, environments: stage) only after apps/opensign-server/stage/values.yaml in
+# pcs-deployments points at the ECR repository, or the next build would put an ECR tag on the Docker Hub path.
+# Prod has no OpenSign yet: when it does, add a v* tag or release-branch trigger and drop `environments`.
+#
+# Branches: develop is ours. main and staging mirror upstream (OpenSignLabs/OpenSign) and take only
+# "Sync fork"; never commit to them. The upstream Docker.yml (pushes to Docker Hub) is disabled in the
+# Actions tab, not deleted, so a sync does not conflict with it.
+name: PCS CI
+
+on:
+  push:
+    branches: [develop]
+
+permissions:
+  contents: read
+
+# One run per ref at a time. A run in progress is never cancelled.
+concurrency:
+  group: pcs-ci-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    permissions:
+      id-token: write
+      contents: read
+    uses: prime-platform/pcs-ci-workflows/.github/workflows/build-push.yml@1a50d9ee03034bef62f70621e50dca7ec67408bb
+    with:
+      repository: opensign-server
+      context: .
+      file: apps/OpenSignServer/Dockerhubfile
+      # apt-get install libreoffice and npm install under QEMU (arm64) are slow.
+      timeout-minutes: 90
