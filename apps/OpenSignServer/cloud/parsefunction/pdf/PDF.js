@@ -29,6 +29,9 @@ import {
   findPendingPriorSigner,
   isCompletionRelevant,
 } from '../../../utils/workflowUtils.js';
+import { emitWebhook, isWebhookEnabled } from '../../../utils/webhooks.js';
+import { buildCompletedData } from '../../../utils/webhookEvents.js';
+import getPresignedUrl from '../getSignedUrl.js';
 
 // Audit-trail activities that count toward document completion. The free
 // build only counts 'Signed'; EE additionally counts 'Approved'.
@@ -306,6 +309,20 @@ async function sendCompletedMail(obj) {
   }
 }
 
+// `notifyCompleted` sends the document.completed webhook (not awaited by callers).
+// Links to the signed PDF and certificate are regenerated on every delivery attempt.
+function notifyCompleted(doc, certificateUrl, certificateError) {
+  if (!isWebhookEnabled()) return;
+  emitWebhook({
+    event: 'document.completed',
+    eventId: `${doc.objectId}:completed`,
+    occurredAt: new Date().toISOString(),
+    document: { id: doc.objectId, name: doc.Name },
+    buildData: () =>
+      buildCompletedData({ doc, certificateUrl, certificateError, getLink: getPresignedUrl }),
+  });
+}
+
 // `sendMailsaveCertifcate` is used send completion mail and update complete status of document
 async function sendMailsaveCertifcate(doc, pfx, isCustomMail, mailProvider, filename) {
   const certificate = await GenerateCertificate(doc);
@@ -334,6 +351,9 @@ async function sendMailsaveCertifcate(doc, pfx, isCustomMail, mailProvider, file
   const file = await uploadFile('certificate.pdf', certificatePath);
   const body = { CertificateUrl: file.imageUrl };
   await axios.put(`${docUrl}/${doc.objectId}`, body, { headers });
+  // signed PDF and certificate both exist now: notify the webhook receiver
+  notifyCompleted(doc, file.imageUrl, null);
+  doc.__completionNotified = true;
   // used in API only
   if (doc.IsSendMail === false) {
     console.log("don't send mail");
@@ -547,7 +567,15 @@ async function PDF(req) {
           if (hashForDoc) {
             doc.DocumentHash = hashForDoc;
           }
-          sendMailsaveCertifcate(doc, pfx, isCustomMail, mailProvider, `signed_${name}`);
+          sendMailsaveCertifcate(doc, pfx, isCustomMail, mailProvider, `signed_${name}`).catch(
+            err => {
+              console.log('err in sendMailsaveCertifcate', err?.message);
+              // certificate step failed: still report completion, without a certificate
+              if (!doc.__completionNotified) {
+                notifyCompleted(doc, null, err?.message || 'Certificate generation failed');
+              }
+            }
+          );
         } else {
           unlinkFile(pfxname);
         }

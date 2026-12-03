@@ -21,6 +21,7 @@ export default async function recreateDocument(request) {
       'DeclineReason',
       'DocumentHash',
       'CertificateUrl',
+      'ExpiredWebhookAt', // expiry-webhook marker; the new document must report its own expiry
     ]);
     const doc = await docQuery.first({ useMasterKey: true });
     if (!doc) {

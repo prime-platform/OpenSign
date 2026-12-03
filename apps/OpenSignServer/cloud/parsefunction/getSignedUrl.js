@@ -42,9 +42,11 @@ function makeS3Client() {
   });
 }
 
-export default async function getPresignedUrl(url) {
+// `expiresIn` (seconds) is optional; without it local links keep their 200 s default
+// and S3 links keep 160 s. Webhook payloads pass a longer value.
+export default async function getPresignedUrl(url, expiresIn) {
   if (url?.includes('/files/')) {
-    return presignedlocalUrl(url);
+    return presignedlocalUrl(url, expiresIn);
   } else {
     const client = makeS3Client();
 
@@ -53,8 +55,7 @@ export default async function getPresignedUrl(url) {
     const key = extractKeyFromUrl(url);
 
     const command = new GetObjectCommand({ Bucket: bucket, Key: key });
-    // Expires: 160 seconds
-    const expiresIn = 160;
+    expiresIn = expiresIn || 160;
 
     // presignedGETURL return presignedUrl with expires time
     const presignedGETURL = await presign(client, command, { expiresIn });

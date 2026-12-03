@@ -19,6 +19,7 @@ import { resolveDeploymentBrand } from './utils/brandContext.js';
 import { SSOAuth } from './auth/authadapter.js';
 import runDbMigrations from './migrationdb/index.js';
 import { validateSignedLocalUrl } from './cloud/parsefunction/getSignedUrl.js';
+import { startExpiryWebhookJob } from './utils/expiryWebhookJob.js';
 let fsAdapter;
 
 if (useLocal !== 'true') {
@@ -228,6 +229,8 @@ if (!process.env.TESTING) {
     const server = new ParseServer(config);
     await server.start();
     app.use(mountPath, server.app);
+    // reports expired documents to WEBHOOK_URL (no-op when it is not set)
+    startExpiryWebhookJob();
   } catch (err) {
     console.log(err);
     process.exit();

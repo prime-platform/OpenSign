@@ -1,5 +1,21 @@
 import sendSystemMail from './sendSystemMail.js';
 import { escapeHtml, renderDocumentEmail, resolveBrandContext } from '../../utils/brandContext.js';
+import { emitWebhook, isWebhookEnabled } from '../../utils/webhooks.js';
+import { buildDeclinedData } from '../../utils/webhookEvents.js';
+
+// `notifyDeclined` sends the document.declined webhook (not awaited).
+// Covers both a signer declining and the owner revoking (isCreator).
+function notifyDeclined(doc, userId, isCreator, reason) {
+  if (!isWebhookEnabled()) return;
+  const declinedAt = new Date().toISOString();
+  emitWebhook({
+    event: 'document.declined',
+    eventId: `${doc.objectId}:declined`,
+    occurredAt: declinedAt,
+    document: { id: doc.objectId, name: doc.Name },
+    buildData: () => buildDeclinedData({ doc, userId, isCreator, reason, declinedAt }),
+  });
+}
 
 async function sendDeclineMail(doc, publicUrl, userId, reason) {
   try {
@@ -66,6 +82,7 @@ export default async function declinedocument(request) {
         updateDoc.set('DeclineReason', reason);
         updateDoc.set('DeclineBy', declineBy);
         await updateDoc.save(null, { useMasterKey: true });
+        notifyDeclined(_doc, userId, isCreator, reason);
         if (!isCreator) {
           sendDeclineMail(_doc, publicUrl, userId, reason);
         }
@@ -79,6 +96,7 @@ export default async function declinedocument(request) {
         updateDoc.set('DeclineBy', declineBy);
         await updateDoc.save(null, { useMasterKey: true });
         const isCreator = _doc?.CreatedBy?.objectId === request?.user?.id;
+        notifyDeclined(_doc, userId, isCreator, reason);
         if (!isCreator) {
           sendDeclineMail(_doc, publicUrl, userId, reason);
         }

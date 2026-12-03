@@ -1,5 +1,20 @@
 import axios from 'axios';
 import { cloudServerUrl, serverAppId } from '../../Utils.js';
+import { emitWebhook, isWebhookEnabled } from '../../utils/webhooks.js';
+import { buildViewedData, isFirstView } from '../../utils/webhookEvents.js';
+
+// `loadContact` returns the viewer's name and email for the webhook payload.
+async function loadContact(contactId) {
+  try {
+    const query = new Parse.Query('contracts_Contactbook');
+    query.select(['Name', 'Email']);
+    const contact = await query.get(contactId, { useMasterKey: true });
+    return contact?.toJSON() || null;
+  } catch (err) {
+    console.log('triggerEvent webhook contact lookup failed: ', err?.message);
+    return null;
+  }
+}
 
 export default async function triggerEvent(request) {
   const event = request.params.event;
@@ -36,6 +51,8 @@ export default async function triggerEvent(request) {
 
     if (event === 'viewed' && contactId) {
       const auditTrail = Array.isArray(_docRes.AuditTrail) ? _docRes.AuditTrail : [];
+      // first view by anyone, judged before this view is recorded
+      const firstView = isFirstView(auditTrail);
       const contactPtr = {
         __type: 'Pointer',
         className: 'contracts_Contactbook',
@@ -74,6 +91,24 @@ export default async function triggerEvent(request) {
       updateDoc.id = docRes.id;
       updateDoc.set('AuditTrail', updatedAuditTrail);
       await updateDoc.save(null, { useMasterKey: true });
+
+      // notify the webhook receiver once per document (not awaited)
+      if (firstView && isWebhookEnabled()) {
+        // look the contact up once and reuse it across delivery retries
+        let contactPromise;
+        emitWebhook({
+          event: 'document.viewed',
+          eventId: `${docRes.id}:viewed`,
+          occurredAt: date,
+          document: { id: docRes.id, name: docRes.get('Name') },
+          buildData: async () =>
+            buildViewedData({
+              viewedAt: date,
+              contactId,
+              contact: await (contactPromise ||= loadContact(contactId)),
+            }),
+        });
+      }
     }
 
     return { message: 'event called!' };
