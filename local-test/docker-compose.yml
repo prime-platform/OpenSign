@@ -1,0 +1,57 @@
+# Local OpenSign for testing document-engine's send path (ENG-386).
+# Server runs from THIS fork's source; the web client is the upstream image.
+# Everything is plain HTTP on http://localhost:3001 (UI, signing links, API under /api/app).
+# Mail goes to Mailpit, a local catcher: read it at http://localhost:8025.
+#   docker compose -f local-test/docker-compose.yml up -d
+name: opensign-local
+services:
+  mongo:
+    image: mongo:7
+    ports: ["27018:27017"]
+    volumes: [mongo-data:/data/db]
+
+  server:
+    image: node:22
+    working_dir: /usr/src/app
+    command: sh -c "npm ci --no-audit --no-fund && node index.js"
+    volumes:
+      - ../apps/OpenSignServer:/usr/src/app
+      - server-node-modules:/usr/src/app/node_modules
+      - server-files:/usr/src/app/files
+    env_file: ../.env.local_dev
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/OpenSignDB
+      # Public origin of the API, as a browser sees it (used for file URLs).
+      SERVER_URL: http://localhost:3001/api/app
+      PUBLIC_URL: http://localhost:3001
+      USE_LOCAL: "true"
+      # Mail through Mailpit (no TLS, no auth): nothing leaves the machine.
+      SMTP_ENABLE: "true"
+      SMTP_HOST: mailpit
+      SMTP_PORT: "1025"
+      SMTP_USER_EMAIL: opensign@local.test
+      SMTP_USERNAME: ""
+      SMTP_PASS: ""
+      MAILGUN_API_KEY: ""
+    # Direct API access for document-engine, bypassing the proxy.
+    ports: ["8081:8080"]
+    depends_on: [mongo, mailpit]
+
+  mailpit:
+    image: axllent/mailpit:v1.21
+    ports: ["8025:8025"]
+
+  client:
+    image: opensign/opensign:main
+    depends_on: [server]
+
+  proxy:
+    image: caddy:2
+    ports: ["3001:3001"]
+    volumes: [./Caddyfile:/etc/caddy/Caddyfile:ro]
+    depends_on: [server, client]
+
+volumes:
+  mongo-data:
+  server-node-modules:
+  server-files:

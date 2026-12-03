@@ -1,0 +1,10 @@
+{
+	auto_https off
+}
+
+:3001 {
+	handle_path /api/* {
+		reverse_proxy server:8080
+	}
+	reverse_proxy client:3000
+}
